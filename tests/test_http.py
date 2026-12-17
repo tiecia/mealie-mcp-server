@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
@@ -78,7 +79,16 @@ class HttpTest(unittest.IsolatedAsyncioTestCase):
                         writer.close()
                         await writer.wait_closed()
                         break
-                    async with streamablehttp_client(f"http://{host}:{port}/mcp") as streams:
+                    base_url = f"http://{host}:{port}"
+                    async with httpx.AsyncClient(base_url=base_url, trust_env=False) as client:
+                        health = await client.get("/healthz")
+                        self.assertEqual(health.status_code, 200)
+                        self.assertEqual(health.content, b"ok\n")
+                        self.assertEqual(health.headers["cache-control"], "no-store")
+                        self.assertNotIn("mcp-session-id", health.headers)
+                        self.assertEqual((await client.post("/healthz")).status_code, 405)
+                    self.assertEqual(backend.calls, ["/api/app/about"])
+                    async with streamablehttp_client(f"{base_url}/mcp") as streams:
                         async with ClientSession(*streams[:2]) as session:
                             info = await session.initialize()
                             self.assertEqual(info.serverInfo.name, "mealie")

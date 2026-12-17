@@ -78,6 +78,13 @@ Add the server to your `claude_desktop_config.json`:
 
 Restart Claude Desktop to load the server.
 
+### HTTP liveness check
+
+With the Streamable HTTP entrypoint (`src/run_http.py`), send `GET /healthz`
+on the same port as `/mcp`. A `200` response with `ok` means the HTTP process
+can respond. The check does not open an MCP session or contact Mealie. To
+verify backend access, call a read-only tool such as `get_recipes` over MCP.
+
 ## 📖 Usage Examples
 
 ### Recipe Operations
