@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import ToolAnnotations
 
 from mealie import MealieFetcher
 from models.recipe import Recipe, RecipeIngredient, RecipeInstruction
@@ -116,6 +117,19 @@ def register_recipe_tools(mcp: FastMCP, mealie: MealieFetcher) -> None:
                 {"message": "Error traceback", "traceback": traceback.format_exc()}
             )
             raise ToolError(error_msg)
+
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+    def get_recipe_count(search: Optional[str] = None) -> dict[str, int]:
+        """Count all recipes or those matching a search, without returning details."""
+        try:
+            result = mealie.get_recipes(search=search, page=1, per_page=1)
+        except Exception:
+            raise ToolError("Unable to count recipes") from None
+
+        total = result.get("total") if isinstance(result, dict) else None
+        if type(total) is not int or total < 0:
+            raise ToolError("Unable to count recipes")
+        return {"count": total}
 
     @mcp.tool()
     def get_recipe_detailed(slug: str) -> Dict[str, Any]:
