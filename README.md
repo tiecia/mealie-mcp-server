@@ -136,6 +136,7 @@ verify backend access, call a read-only tool such as `get_recipes` over MCP.
 
 ### Recipe Tools (13 operations)
 - `get_recipes` - List/search recipes with advanced filtering
+- `get_recipe_count` - Pass `{}` to count all visible recipes or `{"search":"soup"}` to count matches. Returns only the count, e.g. `{"count":12}`, without recipe details.
 - `get_recipe_detailed` - Get complete recipe details
 - `get_recipe_concise` - Get recipe summary
 - `create_recipe` - Create new recipe (instructions may include per-step titles/summaries)
