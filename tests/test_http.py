@@ -94,16 +94,11 @@ class HttpTest(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(info.serverInfo.name, "mealie")
                             tools = {t.name for t in (await session.list_tools()).tools}
                             self.assertTrue(
-                                {
-                                    "get_recipes",
-                                    "search_recipes",
-                                    "import_recipe",
-                                    "list_tags",
-                                    "patch_recipe",
-                                    "get_recipe_count",
-                                }
+                                {"get_recipes", "import_recipe", "list_tags", "create_recipe"}
                                 <= tools
                             )
+                            self.assertNotIn("patch_recipe", tools)
+                            self.assertNotIn("get_recipe_count", tools)
                             response = await session.call_tool(
                                 "get_recipes", {"page": 1, "per_page": 1}
                             )

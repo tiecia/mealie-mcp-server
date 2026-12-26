@@ -143,7 +143,7 @@ def register_shopping_tools(mcp: FastMCP, mealie: MealieClient) -> None:
 
         return call("update shopping list labels", run)
 
-    @mcp.tool(annotations=WRITE, name="add_recipe_to_list")
+    @mcp.tool(annotations=WRITE)
     def add_recipe_to_shopping_list(
         list_id: str,
         recipe_id: str,

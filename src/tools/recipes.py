@@ -17,7 +17,7 @@ _AI_PATH = "/api/recipes/create/ai"
 
 
 def register_recipe_tools(mcp: FastMCP, mealie: MealieClient) -> None:
-    @mcp.tool(annotations=READ, name="search_recipes")
+    @mcp.tool(annotations=READ)
     def get_recipes(
         search: str | None = None,
         page: int | None = None,
@@ -39,7 +39,7 @@ def register_recipe_tools(mcp: FastMCP, mealie: MealieClient) -> None:
         """Search recipes. Returns summaries and the total, not full recipes.
 
         Filter values for categories, tags, tools, and foods are slugs or ids,
-        not display names. This is also available as search_recipes.
+        not display names.
         """
         return call(
             "list recipes",
@@ -174,7 +174,7 @@ def register_recipe_tools(mcp: FastMCP, mealie: MealieClient) -> None:
 
         return call("import recipe with AI", run)
 
-    @mcp.tool(annotations=WRITE, name="create_recipe_full")
+    @mcp.tool(annotations=WRITE)
     def create_recipe(
         name: str,
         description: str | None = None,
@@ -233,7 +233,7 @@ def register_recipe_tools(mcp: FastMCP, mealie: MealieClient) -> None:
 
         return call("create recipe", run)
 
-    @mcp.tool(annotations=WRITE, name="update_recipe_full")
+    @mcp.tool(annotations=WRITE)
     def update_recipe(
         slug: str,
         name: str | None = None,
