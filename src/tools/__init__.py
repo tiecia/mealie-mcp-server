@@ -1,24 +1,16 @@
-from .categories_tools import register_categories_tools
-from .mealplan_tools import register_mealplan_tools
-from .recipe_tools import register_recipe_tools
-from .shopping_list_tools import register_shopping_list_tools
-from .tags_tools import register_tags_tools
+from mealie import MealieClient
+from mcp.server.fastmcp import FastMCP
+
+from .household import register_household_tools
+from .mealplans import register_mealplan_tools
+from .organizers import register_organizer_tools
+from .recipes import register_recipe_tools
+from .shopping import register_shopping_tools
 
 
-def register_all_tools(mcp, mealie):
-    """Register all tools with the MCP server."""
+def register_all_tools(mcp: FastMCP, mealie: MealieClient) -> None:
     register_recipe_tools(mcp, mealie)
-    register_categories_tools(mcp, mealie)
-    register_tags_tools(mcp, mealie)
-    register_shopping_list_tools(mcp, mealie)
+    register_organizer_tools(mcp, mealie)
+    register_shopping_tools(mcp, mealie)
     register_mealplan_tools(mcp, mealie)
-
-
-__all__ = [
-    "register_all_tools",
-    "register_recipe_tools",
-    "register_categories_tools",
-    "register_tags_tools",
-    "register_shopping_list_tools",
-    "register_mealplan_tools",
-]
+    register_household_tools(mcp, mealie)

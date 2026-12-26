@@ -9,11 +9,11 @@ A comprehensive Model Context Protocol (MCP) server that enables AI assistants t
 ### 🍽️ Recipe Management
 - **CRUD Operations**: Create, read, update, patch, duplicate, and delete recipes
 - **Advanced Search**: Filter by text, categories, tags, and tools with AND/OR logic
-- **Image Management**: Upload images or scrape from URLs, including inline as part of `patch_recipe`
-- **Asset Uploads**: Attach documents and files to recipes
-- **Metadata Tracking**: Mark recipes as made, track last made dates
-- **Source URL**: Set/update a recipe's original source URL (`orgURL`) via `patch_recipe`
-- **Titled Instruction Steps**: Group/label instruction steps (e.g. "For the crust", "For the filling") via `create_recipe`/`update_recipe`
+- **Image Management**: Set an image from a URL or a file, or delete it
+- **Asset Uploads**: Attach a file or a URL to a recipe
+- **Metadata Tracking**: Mark recipes as made
+- **Source URL**: Set a recipe's original source URL on create or update
+- **Imports**: URL and HTML/JSON imports do not use AI. Ordinary prose uses `import_recipe_with_ai` only.
 
 ### 🛒 Shopping Lists
 - **List Management**: Create, update, and delete shopping lists
@@ -132,66 +132,20 @@ verify backend access, call a read-only tool such as `get_recipes` over MCP.
 "Update the pie recipe's description and set its image from this URL, in one call"
 ```
 
-## 🎯 Available Tools
+## Available tools
 
-### Recipe Tools (13 operations)
-- `get_recipes` - List/search recipes with advanced filtering
-- `get_recipe_count` - Pass `{}` to count all visible recipes or `{"search":"soup"}` to count matches. Returns only the count, e.g. `{"count":12}`, without recipe details.
-- `get_recipe_detailed` - Get complete recipe details
-- `get_recipe_concise` - Get recipe summary
-- `create_recipe` - Create new recipe (instructions may include per-step titles/summaries)
-- `update_recipe` - Update recipe (full replacement; instructions may include per-step titles/summaries)
-- `patch_recipe` - Update specific fields only, including source URL (`org_url`) and image (`image_url`)
-- `duplicate_recipe` - Clone a recipe
-- `mark_recipe_last_made` - Update last made timestamp
-- `set_recipe_image_from_url` - Set image from URL
-- `upload_recipe_image_file` - Upload image file
-- `upload_recipe_asset_file` - Upload document/asset
-- `delete_recipe` - Delete recipe
+Auth is one bearer API token; Mealie decides the current user.
 
-### Shopping List Tools (14 operations)
-- `get_shopping_lists` - List all shopping lists
-- `create_shopping_list` - Create new list
-- `get_shopping_list` - Get list by ID
-- `delete_shopping_list` - Delete list
-- `add_recipe_to_shopping_list` - Add recipe ingredients
-- `remove_recipe_from_shopping_list` - Remove recipe ingredients
-- `get_shopping_list_items` - List all items
-- `get_shopping_list_item` - Get item by ID
-- `create_shopping_list_item` - Create single item
-- `create_shopping_list_items_bulk` - Create multiple items
-- `update_shopping_list_item` - Update item (preserves fields)
-- `update_shopping_list_items_bulk` - Update multiple items
-- `delete_shopping_list_item` - Delete single item
-- `delete_shopping_list_items_bulk` - Delete multiple items
+Imports:
 
-### Category Tools (7 operations)
-- `get_categories` - List/search categories
-- `get_empty_categories` - Find unused categories
-- `create_category` - Create new category
-- `get_category` - Get by ID
-- `get_category_by_slug` - Get by slug
-- `update_category` - Update category
-- `delete_category` - Delete category
+- `import_recipe` never calls AI. A URL uses the scraper. HTML, schema.org JSON, and Mealie exports use the HTML/JSON importer. Prose is rejected.
+- `import_recipes` bulk-imports URLs with that scraper.
+- `import_recipe_archive` imports a ZIP.
+- `import_recipe_with_ai` is the only tool that calls Mealie's AI. Use it for prose or a page the scraper could not read. It fails if no provider is configured.
 
-### Tag Tools (7 operations)
-- `get_tags` - List/search tags
-- `get_empty_tags` - Find unused tags
-- `create_tag` - Create new tag
-- `get_tag` - Get by ID
-- `get_tag_by_slug` - Get by slug
-- `update_tag` - Update tag
-- `delete_tag` - Delete tag
+Other groups cover recipes, comments, timeline, share links, meal plans and rules, shopping lists, categories, tags, foods, units, tools, labels, cookbooks, favorites, ratings, household reads, and recipe-action triggers.
 
-### Meal Plan Tools (4 operations)
-- `get_all_mealplans` - List meal plans
-- `create_mealplan` - Create meal plan entry
-- `create_mealplan_bulk` - Create multiple entries
-- `get_todays_mealplan` - Get today's meals
-
-**Total: 45 tools** providing comprehensive Mealie API coverage
-
-## 🔧 Development
+## Development
 
 ### Setup
 
@@ -260,7 +214,7 @@ When filtering recipes, you **must use slugs or UUIDs**, not display names:
 "Get recipes with tags=['Quick Meals', 'Healthy']"
 ```
 
-Use `get_tags()` or `get_categories()` first to find the correct slugs.
+Use `list_tags()` or `list_categories()` first to find the correct slugs.
 
 ### Titled/Grouped Instruction Steps
 
@@ -280,19 +234,13 @@ instructions = [
 Plain strings and titled dicts can be freely mixed in the same list; existing
 callers passing only strings continue to work unchanged.
 
-### Setting Source URL and Image via `patch_recipe`
+### Source URL and image
 
-`patch_recipe` now also accepts `org_url` (maps to Mealie's `orgURL` field, the
-link back to the recipe's original source) and `image_url` (scrapes and sets
-the recipe's image, same as `set_recipe_image_from_url`) so both can be
-updated alongside other fields in a single call:
+`update_recipe` sets `org_url`. `set_recipe_image` takes either `image_url` or `image_path`.
 
 ```python
-patch_recipe(
-    slug="chocolate-chewies",
-    org_url="https://www.example.com/recipes/chocolate-chewies",
-    image_url="https://www.example.com/images/chocolate-chewies.jpg",
-)
+update_recipe(slug="chocolate-chewies", org_url="https://www.example.com/recipes/chocolate-chewies")
+set_recipe_image(slug="chocolate-chewies", image_url="https://www.example.com/images/chocolate-chewies.jpg")
 ```
 
 ### Field Preservation
@@ -301,7 +249,7 @@ When updating shopping list items, the server automatically preserves all existi
 
 ```
 # Only updates 'checked' field, preserves note, quantity, etc.
-update_shopping_list_item(item_id="...", checked=True)
+update_shopping_item(item_id="...", checked=True)
 ```
 
 ## 🐛 Known Issues

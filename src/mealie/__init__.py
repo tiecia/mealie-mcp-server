@@ -1,21 +1,10 @@
-from .categories import CategoriesMixin
-from .client import MealieClient
-from .group import GroupMixin
-from .mealplan import MealplanMixin
-from .recipe import RecipeMixin
-from .shopping_list import ShoppingListMixin
-from .tags import TagsMixin
-from .user import UserMixin
+from .client import MealieClient, MealieError
+from .imports import ImportRejected, classify_import, looks_structured
 
-
-class MealieFetcher(
-    RecipeMixin,
-    CategoriesMixin,
-    TagsMixin,
-    ShoppingListMixin,
-    MealplanMixin,
-    UserMixin,
-    GroupMixin,
-    MealieClient,
-):
-    pass
+__all__ = [
+    "ImportRejected",
+    "MealieClient",
+    "MealieError",
+    "classify_import",
+    "looks_structured",
+]
