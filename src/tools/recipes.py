@@ -17,7 +17,7 @@ _AI_PATH = "/api/recipes/create/ai"
 
 
 def register_recipe_tools(mcp: FastMCP, mealie: MealieClient) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(annotations=READ, name="search_recipes")
     def get_recipes(
         search: str | None = None,
         page: int | None = None,
@@ -66,8 +66,6 @@ def register_recipe_tools(mcp: FastMCP, mealie: MealieClient) -> None:
                 }
             ),
         )
-
-    mcp.tool(annotations=READ, name="search_recipes")(get_recipes)
 
     @mcp.tool(annotations=READ)
     def get_recipe(slug: str) -> dict[str, Any]:
@@ -176,7 +174,7 @@ def register_recipe_tools(mcp: FastMCP, mealie: MealieClient) -> None:
 
         return call("import recipe with AI", run)
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(annotations=WRITE, name="create_recipe_full")
     def create_recipe(
         name: str,
         description: str | None = None,
@@ -235,7 +233,7 @@ def register_recipe_tools(mcp: FastMCP, mealie: MealieClient) -> None:
 
         return call("create recipe", run)
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(annotations=WRITE, name="update_recipe_full")
     def update_recipe(
         slug: str,
         name: str | None = None,

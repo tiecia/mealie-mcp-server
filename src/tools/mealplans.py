@@ -64,7 +64,7 @@ def register_mealplan_tools(mcp: FastMCP, mealie: MealieClient) -> None:
             f"/api/households/mealplans/{item_id}",
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(annotations=WRITE, name="create_mealplan_entry")
     def create_mealplan(
         date: str,
         entry_type: str = "dinner",

@@ -218,7 +218,7 @@ Use `list_tags()` or `list_categories()` first to find the correct slugs.
 
 ### Titled/Grouped Instruction Steps
 
-`create_recipe` and `update_recipe` accept each instruction step as either a
+`create_recipe` and `update_recipe` keep their original arguments. `create_recipe_full` and `update_recipe_full` accept each instruction step as either a
 plain string, or a dict with a required `"text"` key and optional `"title"`/
 `"summary"` keys. This lets you label or group steps (e.g. "For the crust",
 "For the filling") the same way the Mealie UI supports:
