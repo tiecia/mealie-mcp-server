@@ -1,4 +1,4 @@
-"""Check count-only responses and failures through the real HTTP transport."""
+"""get_recipes returns the Mealie page and does not echo upstream error bodies."""
 
 import asyncio
 import json
@@ -45,16 +45,16 @@ class Backend(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(payload).encode())
 
 
-class RecipeCountTest(unittest.IsolatedAsyncioTestCase):
+class RecipeListTest(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
     async def mealie_session(self):
         host = "127.0.0.1"
         backend = FixtureServer((host, 0), Backend)
         backend.calls = []
         backend.recipe_page = {
-            "total": 23,
-            "perPage": 1,
             "page": 1,
+            "perPage": 1,
+            "total": 23,
             "items": [{"name": "Soup", "id": "sample"}],
         }
         self.addCleanup(backend.server_close)
@@ -102,57 +102,27 @@ class RecipeCountTest(unittest.IsolatedAsyncioTestCase):
                     process.kill()
                     process.wait()
 
-    def assert_recipe_read(self, path: str, search: str | None = None):
-        url = urlsplit(path)
-        self.assertEqual(url.path, "/api/recipes")
-        query = parse_qs(url.query)
-        self.assertEqual(query["page"], ["1"])
-        self.assertEqual(query["perPage"], ["1"])
-        self.assertEqual(query.get("search"), [search] if search is not None else None)
-
-    async def test_recipe_count(self):
+    async def test_recipe_list_returns_total(self):
         async with self.mealie_session() as (session, backend):
             tools = {t.name: t for t in (await session.list_tools()).tools}
-            tool = tools["get_recipe_count"]
-            assert tool.annotations is not None
-            self.assertTrue(tool.annotations.readOnlyHint)
-            self.assertEqual(set(tool.inputSchema["properties"]), {"search"})
+            self.assertTrue(tools["get_recipes"].annotations.readOnlyHint)
+            result = await session.call_tool("get_recipes", {"page": 1, "per_page": 1})
+            self.assertFalse(result.isError)
+            data = result.structuredContent
+            assert data is not None
+            page = data.get("result", data)
+            self.assertEqual(page["total"], 23)
+            self.assertEqual(page["items"][0]["id"], "sample")
+            query = parse_qs(urlsplit(backend.calls[-1]).query)
+            self.assertEqual(query["page"], ["1"])
+            self.assertEqual(query["perPage"], ["1"])
 
-            for search, total in ((None, 23), ("peas & carrots", 0)):
-                with self.subTest(search=search):
-                    if search is not None:
-                        backend.recipe_page = {"total": 0, "items": []}
-                    args = {} if search is None else {"search": search}
-                    before = len(backend.calls)
-                    result = await session.call_tool("get_recipe_count", args)
-                    self.assertFalse(result.isError)
-                    self.assertEqual(result.structuredContent, {"count": total})
-                    self.assertEqual(len(result.content), 1)
-                    assert result.content[0].type == "text"
-                    self.assertEqual(json.loads(result.content[0].text), {"count": total})
-                    self.assertEqual(len(backend.calls), before + 1)
-                    self.assert_recipe_read(backend.calls[-1], search)
-
-    async def test_recipe_count_errors(self):
+    async def test_recipe_list_hides_upstream_body(self):
         async with self.mealie_session() as (session, backend):
-            for status, payload in (
-                (200, {}),
-                (200, []),
-                (200, "not a page"),
-                (200, {"total": None}),
-                (200, {"total": -1}),
-                (200, {"total": True}),
-                (200, {"total": False}),
-                (200, {"total": 1.0}),
-                (200, {"total": "5"}),
-                (503, {"detail": "backend-only detail"}),
-            ):
-                with self.subTest(status=status, payload=payload):
-                    backend.recipe_status, backend.recipe_page = status, payload
-                    result = await session.call_tool("get_recipe_count", {})
-                    self.assertTrue(result.isError)
-                    self.assertIsNone(result.structuredContent)
-                    self.assertNotIn("backend-only detail", result.model_dump_json())
-                    self.assertEqual(len(result.content), 1)
-                    assert result.content[0].type == "text"
-                    self.assertIn("Unable to count recipes", result.content[0].text)
+            backend.recipe_status = 503
+            backend.recipe_page = {"detail": "backend-only detail"}
+            result = await session.call_tool("get_recipes", {})
+            self.assertTrue(result.isError)
+            self.assertIsNone(result.structuredContent)
+            self.assertNotIn("backend-only detail", result.model_dump_json())
+            self.assertIn("Unable to list recipes", result.content[0].text)

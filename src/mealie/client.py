@@ -1,186 +1,127 @@
-import json
+"""HTTP client for one Mealie user API token.
+
+The token is sent as ``Authorization: Bearer``. Mealie resolves the current
+user, group, and household from that token. This client never selects a user.
+"""
+
+from __future__ import annotations
+
 import logging
-import traceback
-from typing import Any, Dict
+from pathlib import Path
+from typing import Any
 
 import httpx
-from httpx import ConnectError, HTTPStatusError, ReadTimeout
 
 logger = logging.getLogger("mealie-mcp")
 
 
-class MealieApiError(Exception):
-    """Custom exception for Mealie API errors with status code and response details."""
-
-    def __init__(self, status_code: int, message: str, response_text: str = None):
+class MealieError(Exception):
+    def __init__(self, status_code: int):
         self.status_code = status_code
-        self.message = message
-        self.response_text = response_text
-        super().__init__(f"{message} (Status Code: {status_code})")
+        super().__init__(f"Mealie request failed (HTTP {status_code})")
 
 
 class MealieClient:
-
     def __init__(self, base_url: str, api_key: str):
-        if not base_url:
-            raise ValueError("Base URL cannot be empty")
-        if not api_key:
-            raise ValueError("API key cannot be empty")
+        if not base_url or not api_key:
+            raise ValueError("MEALIE_BASE_URL and MEALIE_API_KEY are required")
+        self._client = httpx.Client(
+            base_url=base_url.rstrip("/"),
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=60.0,
+            follow_redirects=False,
+        )
+        self.request("GET", "/api/app/about")
 
-        logger.debug({"message": "Initializing MealieClient", "base_url": base_url})
+    def close(self) -> None:
+        self._client.close()
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json: Any = None,
+        data: dict[str, Any] | None = None,
+        files: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        logger.info({"message": "Mealie request", "method": method, "path": path})
         try:
-            self._client = httpx.Client(
-                base_url=base_url,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    # Don't set Content-Type here - let httpx set it per request
-                    # This allows multipart/form-data uploads to work correctly
-                },
-                timeout=30.0,  # Set a reasonable timeout for requests
+            response = self._client.request(
+                method,
+                path,
+                params=_params(params),
+                json=json,
+                data=data,
+                files=files,
+                timeout=timeout,
             )
-            # Test connection
-            logger.debug({"message": "Testing connection to Mealie API"})
-            self._client.get("/api/app/about")
-            logger.info({"message": "Successfully connected to Mealie API"})
-        except ConnectError as e:
-            error_msg = f"Failed to connect to Mealie API at {base_url}: {str(e)}"
-            logger.error({"message": error_msg})
-            logger.debug(
-                {"message": "Error traceback", "traceback": traceback.format_exc()}
-            )
-            raise ConnectionError(error_msg) from e
-        except Exception as e:
-            error_msg = f"Error initializing Mealie client: {str(e)}"
-            logger.error({"message": error_msg})
-            logger.debug(
-                {"message": "Error traceback", "traceback": traceback.format_exc()}
-            )
-            raise
-
-    def _handle_request(self, method: str, url: str, **kwargs) -> Dict[str, Any] | str:
-        """Common request handler with error handling for all API calls.
-
-        Supports:
-        - JSON requests via json= parameter
-        - Multipart uploads via files= parameter
-        - Form data via data= parameter
-        """
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise MealieError(exc.response.status_code) from exc
+        except httpx.HTTPError as exc:
+            raise MealieError(0) from exc
+        if response.status_code == 204 or not response.content:
+            return {"success": True}
         try:
-            logger.debug(
-                {
-                    "message": "Making API request",
-                    "method": method,
-                    "url": url,
-                    "body": kwargs.get("json"),
-                    "has_files": "files" in kwargs,
-                }
-            )
+            body = response.json()
+        except ValueError:
+            return {"success": True, "text": response.text}
+        return {"success": True} if body is None else body
 
-            if "params" in kwargs:
-                logger.debug(
-                    {"message": "Request parameters", "params": kwargs["params"]}
-                )
-            if "json" in kwargs:
-                logger.debug({"message": "Request payload", "payload": kwargs["json"]})
-            if "files" in kwargs:
-                logger.debug({"message": "Request has file upload"})
+    def current_user(self) -> dict[str, Any]:
+        user = self.request("GET", "/api/users/self")
+        if not isinstance(user, dict) or not user.get("id"):
+            raise MealieError(502)
+        return user
 
-            # For JSON requests, explicitly set Content-Type
-            # For multipart requests (files), httpx will set the correct Content-Type with boundary
-            if "json" in kwargs and "files" not in kwargs:
-                if "headers" not in kwargs:
-                    kwargs["headers"] = {}
-                kwargs["headers"]["Content-Type"] = "application/json"
+    def page(
+        self,
+        path: str,
+        *,
+        page: int | None = None,
+        per_page: int | None = None,
+        search: str | None = None,
+        order_by: str | None = None,
+        order_direction: str | None = None,
+        query_filter: str | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> Any:
+        params: dict[str, Any] = {
+            "page": page,
+            "perPage": per_page,
+            "search": search,
+            "orderBy": order_by,
+            "orderDirection": order_direction,
+            "queryFilter": query_filter,
+        }
+        if extra:
+            params.update(extra)
+        return self.request("GET", path, params=params)
 
-            response = self._client.request(method, url, **kwargs)
-            response.raise_for_status()  # Raise an exception for 4XX/5XX responses
 
-            logger.debug(
-                {"message": "Request successful", "status_code": response.status_code}
-            )
+def _params(params: dict[str, Any] | None) -> list[tuple[str, str]] | None:
+    if not params:
+        return None
+    pairs: list[tuple[str, str]] = []
+    for key, value in params.items():
+        if value is None:
+            continue
+        values = value if isinstance(value, list) else [value]
+        for item in values:
+            if item is None:
+                continue
+            if isinstance(item, bool):
+                pairs.append((key, "true" if item else "false"))
+            else:
+                pairs.append((key, str(item)))
+    return pairs or None
 
-            # Handle empty responses (common for DELETE operations)
-            if response.status_code == 204 or (not response.content or len(response.content) == 0):
-                logger.debug({"message": "Response has no content (likely successful DELETE)"})
-                return {"success": True, "message": "Operation completed successfully"}
 
-            # Log the response content at debug level
-            try:
-                response_data = response.json()
-
-                # Normalize JSON null to success dict (common for DELETE operations)
-                if response_data is None:
-                    logger.debug(
-                        {"message": "Response content is null; normalizing to success payload"}
-                    )
-                    return {"success": True, "message": "Operation completed successfully"}
-
-                logger.debug({"message": "Response content", "data": response_data})
-                return response_data
-            except json.JSONDecodeError:
-                # If we can't decode JSON but got a successful response, treat as success
-                if response.status_code >= 200 and response.status_code < 300:
-                    logger.debug(
-                        {"message": "Response content (non-JSON but successful)", "content": response.text}
-                    )
-                    if not response.text or response.text.strip() == "":
-                        return {"success": True, "message": "Operation completed successfully"}
-                    return response.text
-                else:
-                    logger.debug(
-                        {"message": "Response content (non-JSON)", "content": response.text}
-                    )
-                    return response.text
-
-        except HTTPStatusError as e:
-            status_code = e.response.status_code
-            error_detail = f"HTTP Error {status_code}"
-
-            # Try to parse error details from response
-            try:
-                error_detail = e.response.json()
-            except Exception:
-                error_detail = e.response.text
-
-            error_msg = f"API error for {method} {url}: {error_detail}"
-            logger.error(
-                {
-                    "message": "API request failed",
-                    "method": method,
-                    "url": url,
-                    "status_code": status_code,
-                    "error_detail": error_detail,
-                }
-            )
-            logger.debug(
-                {"message": "Failed Request body", "content": e.request.content}
-            )
-            raise MealieApiError(status_code, error_msg, e.response.text) from e
-
-        except ReadTimeout:
-            error_msg = f"Request timeout for {method} {url}"
-            logger.error({"message": error_msg, "method": method, "url": url})
-            logger.debug(
-                {"message": "Error traceback", "traceback": traceback.format_exc()}
-            )
-            raise TimeoutError(error_msg)
-
-        except ConnectError as e:
-            error_msg = f"Connection error for {method} {url}: {str(e)}"
-            logger.error(
-                {"message": error_msg, "method": method, "url": url, "error": str(e)}
-            )
-            logger.debug(
-                {"message": "Error traceback", "traceback": traceback.format_exc()}
-            )
-            raise ConnectionError(error_msg) from e
-
-        except Exception as e:
-            error_msg = f"Unexpected error for {method} {url}: {str(e)}"
-            logger.error(
-                {"message": error_msg, "method": method, "url": url, "error": str(e)}
-            )
-            logger.debug(
-                {"message": "Error traceback", "traceback": traceback.format_exc()}
-            )
-            raise
+def read_upload(path: str) -> tuple[str, bytes]:
+    file_path = Path(path)
+    if not file_path.is_file():
+        raise ValueError(f"File not found: {path}")
+    return file_path.name, file_path.read_bytes()
