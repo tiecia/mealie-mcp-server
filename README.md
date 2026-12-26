@@ -214,7 +214,7 @@ When filtering recipes, you **must use slugs or UUIDs**, not display names:
 "Get recipes with tags=['Quick Meals', 'Healthy']"
 ```
 
-Use `get_tags()` or `get_categories()` first to find the correct slugs.
+Use `list_tags()` or `list_categories()` first to find the correct slugs.
 
 ### Titled/Grouped Instruction Steps
 
@@ -249,7 +249,7 @@ When updating shopping list items, the server automatically preserves all existi
 
 ```
 # Only updates 'checked' field, preserves note, quantity, etc.
-update_shopping_list_item(item_id="...", checked=True)
+update_shopping_item(item_id="...", checked=True)
 ```
 
 ## 🐛 Known Issues
