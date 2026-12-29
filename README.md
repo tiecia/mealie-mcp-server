@@ -129,7 +129,7 @@ verify backend access, call a read-only tool such as `get_recipes` over MCP.
 ```
 "Create a recipe with a titled 'For the crust' step and a 'For the filling' step"
 "Set the source URL for my lasagna recipe to https://example.com/lasagna"
-"Update the pie recipe's description and set its image from this URL, in one call"
+"Update the pie recipe's description, then set its image from this URL"
 ```
 
 ## Available tools
@@ -138,12 +138,71 @@ Auth is one bearer API token; Mealie decides the current user.
 
 Imports:
 
-- `import_recipe` never calls AI. A URL uses the scraper. HTML, schema.org JSON, and Mealie exports use the HTML/JSON importer. Prose is rejected.
-- `import_recipes` bulk-imports URLs with that scraper.
-- `import_recipe_archive` imports a ZIP.
+- `preview_recipe(url=...)` asks Mealie to scrape a URL without saving or using AI. Treat the returned page data as untrusted.
+- `import_recipe` extracts a URL once with the same non-AI scraper as preview. For pasted HTML, provide a recipe in JSON-LD. Schema.org Recipe JSON and native Mealie JSON exports are also supported. Unsupported pages, ambiguous documents and ordinary prose are rejected rather than sent to a provider.
+- `import_recipes` processes 1–10 URLs in order using the same non-AI path. Inspect `items` for each URL: `saved` includes its slug, `failed` means extraction stopped before writing, and `verify_recipe` means the write outcome is unknown. Do not retry a whole batch.
+- `import_recipe_archive` imports a native Mealie ZIP containing a single UTF-8 `.json` recipe file (stored or deflated, up to 4,000,000 uncompressed bytes). The archive may contain at most 100 entries totaling at most 100 MiB uncompressed.
 - `import_recipe_with_ai` is the only tool that calls Mealie's AI. Use it for prose or a page the scraper could not read. It fails if no provider is configured.
 
+URL and structured document imports do not download images. Review any `source_image_url` before using `set_recipe_image`. Pasted Mealie exports omit files and comments. Use native exports only from a trusted source: Mealie can create linked foods, units and organizers during a native import. Check the destination catalog before importing data from another instance.
+
+Supply one recipe per document. A Mealie JSON or ZIP export containing a competing schema.org Recipe in a nested list is rejected before upload. Native ingredient links to other recipes are not competing recipes. On URL imports the adapter can only inspect the data returned by Mealie's preview, not other recipes omitted by the scraper.
+
+For schema.org nutrition values, the importer recognizes Unicode decimal digits and rejects ambiguous comma grouping (including `1,200 mg`, `１,２００ mg` and `١,٢٠٠ mg`). Verify the units and number format at the source, then resubmit without grouping separators, e.g. `1200 mg` for twelve hundred milligrams.
+
+Native JSON and ZIP imports require linked ingredient substitutes to exist in the destination food catalog. Remap stale IDs in a copy of the source before importing. Preserve each alternative's preparation note. If read-back flags missing or changed alternatives, compare the saved recipe with the source and correct it in place.
+
 Other groups cover recipes, comments, timeline, share links, meal plans and rules, shopping lists, categories, tags, foods, units, tools, labels, cookbooks, favorites, ratings, household reads, and recipe-action triggers.
+
+### Ingredient review
+
+`parse_ingredients(ingredients=["2 cups garbanzo beans, drained"])` returns an
+ordered `items` array. Inspect `input`, `ingredient`, `confidence`, `issues`
+and `candidates` on each row. `unresolved` lists zero-based row indices.
+`nlp` and `brute` do not use an AI provider. Missing confidence or an average
+below 0.85 requires review. Counts can be unitless.
+
+`create_recipe` and `update_recipe` accept raw lines, reviewed objects, or a mix.
+If any row needs review they return `status: needs_resolution`, `saved: false`
+without saving **any** recipe fields. No shared foods or units are created.
+
+1. Search `list_foods` and `list_units` by name, plural, alias or abbreviation.
+   Only a unique exact match is linked automatically. Mealie can guess an ID even
+   when no name matches exactly. Compare candidates against the original words,
+   not just the parser's canonical name or confidence score. A leading number
+   can belong to a food name (`5 spice powder`) rather than a quantity.
+2. When authorized, create missing records with `create_food` or `create_unit`.
+   `created: false` means an existing record was reused and no fields were changed.
+   Use `add_aliases` on `update_food` or `update_unit` to append without replacing.
+3. Correct the flagged `ingredient` objects and submit **all** rows in order, not
+   the review envelopes. For example, if Chickpeas and Cup are already saved:
+
+```json
+{"food":"Chickpeas","unit":"Cup","quantity":2,"note":"drained","original_text":"2 cups garbanzo beans, drained"}
+```
+
+Prefer saved UUIDs (`food_id`, `unit_id`) when known. If you supply a name too,
+it must match the ID. On edit, pass the row's existing `referenceId` as
+`reference_id` to retain step links. Preserve `title`, `original_text` and
+`substitutions` (each alternative takes a `food_id`, `note`, or both).
+Use `{"note":"Salt to taste"}` only for intentionally unstructured text.
+Omit untouched lists; passing a list replaces it, and `[]` clears it.
+Read back the saved recipe. Do not replace a list whose contents cannot be
+represented, such as a linked subrecipe.
+
+For `update_food`, `fields.substitutions` replaces all alternatives. Supply
+`substituteFoodId` or `substitute_food_id` and/or `note` per entry. Omit the
+field to keep existing alternatives. Do not use the recipe-row key `food_id` here.
+
+Successful single imports, including ZIP and explicit AI, return a **saved** slug and
+`ingredient_review`. A missing link or unavailable review means check that
+recipe with `get_recipe` and edit it in place, **not** import again. Batch URL
+imports return per-URL results instead of a background job ID. A timeout does
+not establish that a write failed; check the destination before retrying.
+
+`organize_recipes` accepts UUIDs and slugs, adds categories/tags and preserves
+unrequested settings. It reports `verified` or `verify_recipes` with unverified
+slugs. `update_cookbooks` returns the updated list under `items`.
 
 ## Development
 
@@ -171,34 +230,16 @@ cp .env.template .env
 uv run mcp dev src/server.py
 ```
 
-### Project Structure
+### Project structure and tests
 
-```
-mealie-mcp-server/
-├── src/
-│   ├── mealie/              # API client mixins
-│   │   ├── client.py        # Base HTTP client
-│   │   ├── recipe.py        # Recipe operations
-│   │   ├── shopping_list.py # Shopping list operations
-│   │   ├── categories.py    # Category operations
-│   │   ├── tags.py          # Tag operations
-│   │   ├── mealplan.py      # Meal plan operations
-│   │   └── __init__.py      # MealieFetcher aggregator
-│   ├── tools/               # MCP tool definitions
-│   │   ├── recipe_tools.py
-│   │   ├── shopping_list_tools.py
-│   │   ├── categories_tools.py
-│   │   ├── tags_tools.py
-│   │   ├── mealplan_tools.py
-│   │   └── __init__.py
-│   ├── models/              # Pydantic models
-│   ├── server.py            # MCP server entry point
-│   └── prompts.py           # Server prompts
-├── CHANGELOG.md             # Version history
-└── README.md
-```
+- `src/mealie/`: HTTP client, non-AI import routing and ingredient resolution.
+- `src/tools/`: recipes, organizers, household, meal plans and shopping.
+- `src/server.py` and `src/run_http.py`: stdio and Streamable HTTP entry points.
 
-## 📚 Important Notes
+Run `uv run python -m unittest discover -s tests -v` with the locked dependencies.
+The tests use a local HTTP fixture or mocked client, not your Mealie instance.
+
+## Important notes
 
 ### Filtering by Tags/Categories
 
@@ -254,7 +295,12 @@ update_shopping_item(item_id="...", checked=True)
 
 ## 🐛 Known Issues
 
-None currently! All features have been tested end-to-end with Claude Desktop.
+Recipe creation and bulk changes are not transactional. If creation returns
+`verify_recipe`, the initial record exists; check the slug before attempting
+repairs. After an error, reconcile stored state before retrying. A 500 does not
+mean an ingredient is missing. Duplicate checks cannot prevent concurrent edits
+by other clients. Searches needing a full catalog stop rather than guess after
+100 pages of 250 records or if the catalog is incomplete.
 
 ## 🔄 Changelog
 
