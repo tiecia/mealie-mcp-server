@@ -78,7 +78,10 @@ def register_household_tools(mcp: FastMCP, mealie: MealieClient) -> None:
     def get_cookbook(item_id: str) -> dict[str, Any]:
         """Get one cookbook."""
         return call(
-            "get cookbook", mealie.request, "GET", f"/api/households/cookbooks/{item_id}"
+            "get cookbook",
+            mealie.request,
+            "GET",
+            f"/api/households/cookbooks/{item_id}",
         )
 
     @mcp.tool(annotations=WRITE)
@@ -120,11 +123,13 @@ def register_household_tools(mcp: FastMCP, mealie: MealieClient) -> None:
         def run() -> Any:
             current = mealie.request("GET", f"/api/households/cookbooks/{item_id}")
             if not isinstance(current, dict):
-                raise ValueError("Cookbook was not an object")
+                raise TypeError("Cookbook was not an object")
             payload = {
                 "id": current.get("id", item_id),
                 "name": current.get("name") if name is None else name,
-                "description": current.get("description") if description is None else description,
+                "description": current.get("description")
+                if description is None
+                else description,
                 "slug": current.get("slug"),
                 "position": current.get("position") if position is None else position,
                 "public": current.get("public") if public is None else public,
@@ -142,14 +147,15 @@ def register_household_tools(mcp: FastMCP, mealie: MealieClient) -> None:
 
     @mcp.tool(annotations=WRITE)
     def update_cookbooks(cookbooks: list[dict[str, Any]]) -> dict[str, Any]:
-        """Bulk-update cookbooks. Each entry uses Mealie's field names and includes its id."""
-        return call(
+        """Bulk-update full cookbook objects including IDs. Returns updated items."""
+        items = call(
             "update cookbooks",
             mealie.request,
             "PUT",
             "/api/households/cookbooks",
             json=cookbooks,
         )
+        return {"items": items}
 
     @mcp.tool(annotations=DELETE)
     def delete_cookbook(item_id: str) -> dict[str, Any]:
@@ -204,7 +210,9 @@ def register_household_tools(mcp: FastMCP, mealie: MealieClient) -> None:
         )
 
     @mcp.tool(annotations=WRITE)
-    def set_rating(slug: str, rating: float, is_favorite: bool | None = None) -> dict[str, Any]:
+    def set_rating(
+        slug: str, rating: float, is_favorite: bool | None = None
+    ) -> dict[str, Any]:
         """Set the token user's rating for a recipe slug."""
 
         def run() -> Any:
